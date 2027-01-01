@@ -1,0 +1,76 @@
+# After every release, on real machines: does the website's one-line install work, and does an older Isle get the new version?
+name: downloads
+on:
+  release: { types: [released] }
+  workflow_dispatch:
+permissions: { contents: read }
+env: { ISLE_NO_COUNT: "1", ISLE_NO_OPEN: "1", GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+jobs:
+  install:
+    name: install on ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel, ubuntu-22.04, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Mac and Linux
+        if: runner.os != 'Windows'
+        run: |
+          NEW=$(gh release view --json tagName --jq '.tagName[1:]'); echo "newest: $NEW"
+          curl -fsSL https://www.isleapp.site/install.sh | sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign --verify --deep --strict /Applications/Isle.app
+            [ "$(defaults read /Applications/Isle.app/Contents/Info.plist CFBundleShortVersionString)" = "$NEW" ]
+          else
+            gh release download -p '*.AppImage' -O new.AppImage
+            cmp new.AppImage "$HOME/.local/bin/Isle.AppImage"
+          fi
+      - name: Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $new = (gh release view --json tagName --jq '.tagName[1:]')
+          irm https://www.isleapp.site/install.ps1 | iex
+          $has = (Get-Item "$env:LOCALAPPDATA\Isle\isle.exe").VersionInfo.ProductVersion
+          "newest: $new, installed: $has"; if ($has -ne $new) { throw 'wrong version' }
+
+  update:
+    name: an older Isle updates on ${{ matrix.os }}
+    strategy: { fail-fast: false, matrix: { os: [macos-15, ubuntu-22.04, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: The newest version and the one before
+        shell: bash
+        run: |
+          gh release list --exclude-drafts --limit 30 --json tagName --jq '.[].tagName' | sort -rV > tags
+          { echo "NEW=$(sed -n 1p tags)"; echo "OLD=$(sed -n 2p tags)"; } | tee -a "$GITHUB_ENV"
+      - name: The address that copies up to 2.0.6 know still answers
+        shell: bash
+        run: curl -fsSL https://github.com/Proxyy587/isle-app/releases/latest/download/latest.json | jq -e '.platforms | length >= 4'
+      - name: Mac, by itself
+        if: runner.os == 'macOS'
+        run: |
+          gh release download "$OLD" -p Isle_aarch64.app.tar.gz && tar xzf Isle_aarch64.app.tar.gz -C /Applications
+          v() { echo "v$(defaults read /Applications/Isle.app/Contents/Info.plist CFBundleShortVersionString)"; }
+          [ "$(v)" = "$OLD" ]; open /Applications/Isle.app
+          for i in $(seq 1 60); do [ "$(v)" != "$OLD" ] && break; sleep 3; done
+          echo "it was $OLD and is now $(v)"; [ "$(v)" != "$OLD" ]; codesign --verify --deep --strict /Applications/Isle.app
+      - name: Linux, by itself
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libfuse2 xvfb dbus-x11 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 > /dev/null
+          gh release download "$OLD" -p '*.AppImage' -O Isle.AppImage && chmod +x Isle.AppImage && sha256sum Isle.AppImage > before
+          (xvfb-run -a dbus-run-session -- ./Isle.AppImage > isle.log 2>&1 &)
+          for i in $(seq 1 60); do sha256sum --status -c before || break; sleep 3; done
+          tail -5 isle.log; sleep 5
+          if sha256sum --status -c before; then echo "it did not update"; exit 1; fi
+          for t in $(cat tags); do gh release download "$t" -p '*.AppImage' -O "$t.AppImage"; cmp -s "$t.AppImage" Isle.AppImage && { echo "it was $OLD and is now $t"; exit 0; }; done; exit 1
+      # On Windows Isle downloads the update and waits for the person to press Restart, so here the installer does that last step.
+      - name: Windows, with the update's own installer
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $exe = "$env:LOCALAPPDATA\Isle\isle.exe"
+          foreach ($t in $env:OLD, $env:NEW) {
+            gh release download $t -p '*setup.exe' -O "$t.exe"
+            $p = Start-Process "$PWD\$t.exe" -ArgumentList '/S' -Wait -PassThru; if ($p.ExitCode -ne 0) { throw "code $($p.ExitCode)" }
+            $has = 'v' + (Get-Item $exe).VersionInfo.ProductVersion; "installed: $has"; if ($has -ne $t) { throw 'wrong version' }
+          }
