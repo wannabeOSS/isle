@@ -50,4 +50,4 @@ Isle looks here for a new version by itself and checks its signature before it i
 
 Tell us from Isle itself (the button at the top of the island), or with **feedback** in the menu of [isleapp.site](https://www.isleapp.site).
 
-<sub>This repository holds the releases of Isle, not its code. <a href="https://www.isleapp.site/privacy/">Privacy</a> · <a href="https://www.isleapp.site/terms/">Terms</a> · <a href="https://www.isleapp.site/code-signing/">Code signing</a></sub>
+<sub>This repository holds the releases of Isle. <a href="https://github.com/Proxyy587/isle-app">The code is here</a>, under <a href="https://github.com/Proxyy587/isle-app/blob/main/LICENSE">a license that does not allow copies</a>. <a href="https://www.isleapp.site/privacy/">Privacy</a> · <a href="https://www.isleapp.site/terms/">Terms</a> · <a href="https://www.isleapp.site/code-signing/">Code signing</a></sub>
