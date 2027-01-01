@@ -1,7 +1,8 @@
 # Looks every ten minutes for a new release of Isle and copies it here. Takes no secret.
 name: releases
 on:
-  schedule: [{ cron: "4-59/10 * * * *" }]
+  schedule:
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
     inputs:
       tag: { description: "One version to copy, such as v2.0.8. Empty: whatever is new.", required: false }
@@ -20,5 +21,6 @@ jobs:
       # A release made by a workflow starts no other workflow, so the tests on real machines are started here.
       - if: steps.fetch.outputs.copied
         run: gh workflow run downloads.yml
-      # GitHub switches a timer off after 60 quiet days. This keeps it on.
-      - run: gh workflow enable releases.yml
+      # GitHub switches a timer off after 60 quiet days. Once a week, at a run the timer itself started, this keeps it on.
+      - if: github.event_name == 'schedule'
+        run: if [ "$(date -u +%u%H)" = 103 ]; then gh workflow enable releases.yml; fi
