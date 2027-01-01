@@ -1,0 +1,24 @@
+# Looks every ten minutes for a new release of Isle and copies it here. Takes no secret.
+name: releases
+on:
+  schedule: [{ cron: "4-59/10 * * * *" }]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "One version to copy, such as v2.0.8. Empty: whatever is new.", required: false }
+permissions: { contents: write, actions: write }
+concurrency: { group: releases }
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - id: fetch
+        env: { TAG: "${{ inputs.tag }}" }
+        run: .github/scripts/fetch-release.sh "$TAG"
+      # A release made by a workflow starts no other workflow, so the tests on real machines are started here.
+      - if: steps.fetch.outputs.copied
+        run: gh workflow run downloads.yml
+      # GitHub switches a timer off after 60 quiet days. This keeps it on.
+      - run: gh workflow enable releases.yml
